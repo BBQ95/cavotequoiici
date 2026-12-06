@@ -12,7 +12,7 @@ CI_IMAGE = 'postgis/postgis@sha256:5c1b02c6b5e08d0ee5b05b07c0be45d82b4e7b6c7c851
 
 
 class RedeploymentTests(unittest.TestCase):
-    def launch(self, image=QUALIFIED, running='true', missing=False, start_error=False):
+    def launch(self, image=QUALIFIED, running='true', missing=False, start_error=False, config=None):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             log = tmp / 'calls.jsonl'
@@ -38,10 +38,62 @@ else:
             env = dict(os.environ, PATH=str(tmp) + os.pathsep + os.environ['PATH'],
                        DOCKER_CALLS=str(log), IMAGE=image, RUNNING=running,
                        MISSING=str(int(missing)), START_ERROR=str(int(start_error)))
+            for key in ('CAVOTE_DB_IMAGE_ID', 'CAVOTE_DB_QUALIFICATION'):
+                env.pop(key, None)
+            env.update(config or {})
             result = subprocess.run(['make', 'db-up'], cwd=ROOT, env=env,
                                     capture_output=True, text=True, timeout=10)
             calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
             return result, calls
+
+    def test_explicit_identity_requires_strict_format_and_reviewed_proof(self):
+        for value in ('', 'postgis/postgis:16-3.4', QUALIFIED[:19],
+                      QUALIFIED.upper(), QUALIFIED + '\n', 'sha256:' + '0' * 64):
+            with self.subTest(value=value):
+                result, calls = self.launch(config={'CAVOTE_DB_IMAGE_ID': value})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [])
+
+    def test_explicit_identity_needs_the_exact_reviewed_evidence(self):
+        for evidence in (None, '', '/nonexistent/qualification.json'):
+            config = {'CAVOTE_DB_IMAGE_ID': QUALIFIED}
+            if evidence is not None:
+                config['CAVOTE_DB_QUALIFICATION'] = evidence
+            result, calls = self.launch(config=config)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(calls, [])
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Path(tmp) / 'proof.json'
+            evidence.write_text(json.dumps({'image_after': QUALIFIED}))
+            result, calls = self.launch(config={
+                'CAVOTE_DB_IMAGE_ID': QUALIFIED,
+                'CAVOTE_DB_QUALIFICATION': str(evidence),
+            })
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(calls, [])
+
+    def test_proof_hash_and_image_link_are_both_required(self):
+        import hashlib
+        from unittest.mock import patch
+        from scripts import db_up
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Path(tmp) / 'proof.json'
+            anchor = Path(tmp) / 'anchor.json'
+            for linked_image in (QUALIFIED, 'sha256:' + '0' * 64):
+                evidence.write_text(json.dumps({'image_after': linked_image}))
+                anchor.write_text(json.dumps({
+                    'image_id': QUALIFIED,
+                    'qualification_sha256': hashlib.sha256(evidence.read_bytes()).hexdigest(),
+                }))
+                with patch.object(db_up, 'QUALIFICATION', anchor), patch.dict(
+                    os.environ, {'CAVOTE_DB_IMAGE_ID': QUALIFIED,
+                                 'CAVOTE_DB_QUALIFICATION': str(evidence)}, clear=True
+                ):
+                    if linked_image == QUALIFIED:
+                        self.assertEqual(db_up.qualified_image(), QUALIFIED)
+                    else:
+                        with self.assertRaises(ValueError):
+                            db_up.qualified_image()
 
     def test_missing_container_never_falls_back_to_run(self):
         result, calls = self.launch(missing=True, start_error=True)
