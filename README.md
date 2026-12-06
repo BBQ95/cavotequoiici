@@ -118,7 +118,11 @@ make test                     # suite de tests (les tests BDD supposent la base 
 `make help` liste toutes les cibles (`db-up`, `migrate`, `data`, `couleurs`, `tiles`,
 `data-serve-lan`…).
 
-> La base est un conteneur `cavote-db` (PostGIS). `make db-up` le crée/redémarre via `docker run`.
+> La base est un conteneur `cavote-db` préalablement provisionné et qualifié.
+> `make db-up` vérifie son ID d'image immuable avant toute réutilisation ; aucun
+> `docker run` de secours n'est exécuté. Sur un poste neuf, `make fresh` échoue
+> tant que ce provisionnement explicite n'a pas été qualifié.
+> Voir [la politique de redéploiement SEC-0025](docs/database-redeployment.md).
 
 État des données après `make fresh` : ~35 000 communes, 4 scrutins (présidentielle 2022,
 législatives 2024, européennes 2024, municipales 2026), couleurs synthétiques calculées

@@ -37,7 +37,9 @@ jobs:
     services:
       postgres:
         # Image PostGIS obligatoire : la migration 0001 fait CREATE EXTENSION postgis.
-        image: postgis/postgis:16-3.4
+        # PostgreSQL 16 / PostGIS 3.7, Debian 13; empty CI database only.
+        # Qualification: docs/database-redeployment.md (SEC-0025).
+        image: postgis/postgis@sha256:5c1b02c6b5e08d0ee5b05b07c0be45d82b4e7b6c7c8510709a443e094a9016e9
         env:
           POSTGRES_PASSWORD: cavote
         ports:
